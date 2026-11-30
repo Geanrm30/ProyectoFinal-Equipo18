@@ -47,4 +47,4 @@ GO
 -- Verificar integridad de la base restaurada
 DBCC CHECKDB ('TallerAutomotriz_PruebaRecuperacion')
 WITH NO_INFOMSGS, ALL_ERRORMSGS;
-GOS
+GO
