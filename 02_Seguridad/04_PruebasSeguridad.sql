@@ -1,91 +1,88 @@
--- Equipo 18 - Gestion de Servicios Automotrices
--- Integrante B - Seguridad
--- Pruebas de permisos y minimo privilegio
-
+-- Autocomprobacion de permisos. Ejecutar desde una sesion de administracion.
 USE TallerAutomotriz;
-GO
+SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;
 
--- PRUEBA 1: Consulta permitida
-EXECUTE AS USER = 'usuario_consulta';
+IF @@TRANCOUNT <> 0
+    THROW 52210, N'Ejecute las pruebas de seguridad sin una transaccion abierta.', 1;
 
-SELECT USER_NAME() AS Usuario;
+DECLARE @Resultados table (
+    Prueba int PRIMARY KEY, Usuario sysname, Operacion nvarchar(25),
+    Resultado nvarchar(20), ErrorSQL int NULL, Filas int NULL, Mensaje nvarchar(2048)
+);
+DECLARE @Filas int, @Error int, @Mensaje nvarchar(2048);
 
-SELECT TOP 5 *
-FROM dbo.OrdenTrabajo;
-
-REVERT;
-GO
-
--- PRUEBA 2: Modificacion denegada
-EXECUTE AS USER = 'usuario_consulta';
-
+-- La cuenta de consulta puede leer ordenes.
+EXECUTE AS USER = N'usuario_consulta';
 BEGIN TRY
-    EXEC sys.sp_executesql N'
-        UPDATE dbo.OrdenTrabajo
-        SET Estado = ''Finalizada''
-        WHERE 1 = 0;
-    ';
-
-    PRINT 'FALLO: se permitio modificar.';
+    SELECT @Filas = COUNT(*) FROM (SELECT TOP (5) IdOrden FROM dbo.OrdenTrabajo) AS Muestra;
 END TRY
 BEGIN CATCH
-    SELECT
-        USER_NAME() AS Usuario,
-        ERROR_NUMBER() AS CodigoError,
-        ERROR_MESSAGE() AS Mensaje;
+    REVERT;
+    THROW;
 END CATCH;
-
 REVERT;
-GO
+IF @Filas <> 5
+    THROW 52211, N'La lectura permitida no devolvio las cinco ordenes de la muestra.', 1;
 
--- PRUEBA 3: Modificacion permitida
-EXECUTE AS USER = 'usuario_operacion';
+INSERT INTO @Resultados VALUES (1, N'usuario_consulta', N'SELECT OrdenTrabajo', N'Permitida', NULL, @Filas, N'Lectura de cinco ordenes.');
 
+-- La comprobacion del error usa un lote interno para atrapar el error de permisos.
+SELECT @Error = NULL, @Mensaje = NULL;
+EXECUTE AS USER = N'usuario_consulta';
+BEGIN TRY
+    EXEC sys.sp_executesql N'UPDATE dbo.OrdenTrabajo SET Estado = Estado WHERE 1 = 0;';
+END TRY
+BEGIN CATCH
+    SELECT @Error = ERROR_NUMBER(), @Mensaje = ERROR_MESSAGE();
+END CATCH;
+REVERT;
+IF ISNULL(@Error, 0) <> 229
+BEGIN
+    SET @Mensaje = CONCAT(N'UPDATE de consulta: se esperaba el error 229. Resultado: ',
+        COALESCE(CONVERT(nvarchar(12), @Error), N'operacion permitida'), N'. ', @Mensaje);
+    THROW 52212, @Mensaje, 1;
+END;
+INSERT INTO @Resultados VALUES (2, N'usuario_consulta', N'UPDATE OrdenTrabajo', N'Denegada', @Error, NULL, @Mensaje);
+
+-- La cuenta de operacion puede actualizar una orden. Se revierte la transaccion.
+EXECUTE AS USER = N'usuario_operacion';
 BEGIN TRY
     BEGIN TRANSACTION;
-
-    UPDATE dbo.OrdenTrabajo
-    SET Estado = Estado
-    WHERE IdOrden = (
-        SELECT MIN(IdOrden)
-        FROM dbo.OrdenTrabajo
-    );
-
-    SELECT
-        USER_NAME() AS Usuario,
-        @@ROWCOUNT AS FilasModificadas;
-
+    UPDATE dbo.OrdenTrabajo SET Estado = Estado
+    WHERE IdOrden = (SELECT MIN(IdOrden) FROM dbo.OrdenTrabajo);
+    SET @Filas = @@ROWCOUNT;
     ROLLBACK TRANSACTION;
-
-    PRINT 'Prueba finalizada sin cambios permanentes.';
 END TRY
 BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_MESSAGE() AS Error;
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    REVERT;
+    THROW;
 END CATCH;
-
 REVERT;
-GO
+IF @Filas <> 1
+    THROW 52213, N'El UPDATE permitido no afecto exactamente una orden.', 1;
 
--- PRUEBA 4: Eliminacion denegada
-EXECUTE AS USER = 'usuario_operacion';
+INSERT INTO @Resultados VALUES (3, N'usuario_operacion', N'UPDATE OrdenTrabajo', N'Permitida', NULL, @Filas, N'Una orden. Prueba revertida con ROLLBACK.');
 
+SELECT @Error = NULL, @Mensaje = NULL;
+EXECUTE AS USER = N'usuario_operacion';
 BEGIN TRY
-    EXEC sys.sp_executesql N'
-        DELETE FROM dbo.OrdenTrabajo
-        WHERE 1 = 0;
-    ';
-
-    PRINT 'FALLO: se permitio eliminar.';
+    EXEC sys.sp_executesql N'DELETE FROM dbo.OrdenTrabajo WHERE 1 = 0;';
 END TRY
 BEGIN CATCH
-    SELECT
-        USER_NAME() AS Usuario,
-        ERROR_NUMBER() AS CodigoError,
-        ERROR_MESSAGE() AS Mensaje;
+    SELECT @Error = ERROR_NUMBER(), @Mensaje = ERROR_MESSAGE();
 END CATCH;
-
 REVERT;
+IF ISNULL(@Error, 0) <> 229
+BEGIN
+    SET @Mensaje = CONCAT(N'DELETE de operacion: se esperaba el error 229. Resultado: ',
+        COALESCE(CONVERT(nvarchar(12), @Error), N'operacion permitida'), N'. ', @Mensaje);
+    THROW 52214, @Mensaje, 1;
+END;
+INSERT INTO @Resultados VALUES (4, N'usuario_operacion', N'DELETE OrdenTrabajo', N'Denegada', @Error, NULL, @Mensaje);
+
+SELECT Prueba, Usuario, Operacion, Resultado, ErrorSQL, Filas, Mensaje
+FROM @Resultados ORDER BY Prueba;
+SELECT @@TRANCOUNT AS TransaccionesAbiertas;
 GO

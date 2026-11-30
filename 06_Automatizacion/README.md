@@ -77,4 +77,10 @@ EXEC msdb.dbo.sp_help_jobhistory
 
 Database Mail marcó como `sent` el correo 1. Mailpit lo recibió a las 20:26:59 y su cuerpo identifica el Job fallido y el paso 3. Durante el arranque, el registro del Agent anotó los avisos 474 y 260 de inicialización de correo. El envío del Job posterior a esos avisos llegó al destinatario de la prueba.
 
+## Reauditoría del correo y el horario
+
+Los avisos `474` y `260` aparecieron a las **20:26:45** de Managua, dos segundos después del inicio de la sesión 4 de Agent. En la misma sesión, el fallo controlado del historial **45** generó el correo **2**, marcado `sent` y recibido en Mailpit a las **21:22:21**. La consulta de Database Mail devolvió cero envíos pendientes, en reintento o fallidos para el Job. El historial **49** registró la recuperación y el **53** el arranque por el horario diario.
+
+No se observó un problema operativo de entrega. La causa del par de avisos de inicialización no quedó establecida porque la prueba conservó el servicio en funcionamiento. Si vuelven a aparecer en un reinicio programado, contrastá la sesión de Agent, `sp_readerrorlog`, la cola de Database Mail y la entrega efectiva. La comprobación final conservó el Job habilitado a las **03:00**, con la próxima ejecución el **30/11/2026 a las 03:00**.
+
 [Configuración de Database Mail para SQL Server Agent](https://learn.microsoft.com/en-us/sql/relational-databases/database-mail/configure-sql-server-agent-mail-to-use-database-mail) · [Almacenamiento de mensajes en Mailpit](https://mailpit.axllent.org/docs/configuration/email-storage/)

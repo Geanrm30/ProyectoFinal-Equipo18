@@ -1,48 +1,36 @@
--- Equipo 18 - Gestion de Servicios Automotrices
--- Integrante B - Interoperabilidad
--- Configuracion de la base de datos remota
-
+-- Equipo 18 - Ejecutar en la instancia remota (Docker).
 USE master;
 GO
-
-IF DB_ID('TallerExterno') IS NULL
+IF DB_ID(N'TallerExterno') IS NULL
     CREATE DATABASE TallerExterno;
 GO
-
 USE TallerExterno;
-GO
+SET NOCOUNT ON;
 
--- Catalogo externo de proveedores
-IF OBJECT_ID('dbo.Proveedor', 'U') IS NULL
+IF OBJECT_ID(N'dbo.Proveedor', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Proveedor (
-        IdProveedor INT IDENTITY(1,1) PRIMARY KEY,
-        Nombre NVARCHAR(100) NOT NULL UNIQUE,
-        Telefono VARCHAR(20) NOT NULL,
-        Especialidad NVARCHAR(100) NOT NULL,
-        Activo BIT NOT NULL DEFAULT 1
+        IdProveedor int IDENTITY(1,1) PRIMARY KEY,
+        Nombre nvarchar(100) NOT NULL UNIQUE,
+        Telefono varchar(20) NOT NULL,
+        Especialidad nvarchar(100) NOT NULL,
+        Activo bit NOT NULL DEFAULT 1
     );
 END;
-GO
 
--- Datos de prueba
-IF NOT EXISTS (SELECT 1 FROM dbo.Proveedor)
-BEGIN
-    INSERT INTO dbo.Proveedor
-        (Nombre, Telefono, Especialidad)
-    VALUES
-        ('AutoPartes Nicaragua', '88881111', 'Motor'),
-        ('Frenos Central', '88882222', 'Frenos'),
-        ('ElectroAuto', '88883333', 'Electricidad'),
-        ('Repuestos del Pacifico', '88884444', 'Suspension'),
-        ('Importadora Automotriz', '88885555', 'Transmision');
-END;
-GO
+-- Sembrar por clave de negocio. Una carga parcial conserva sus registros y completa los faltantes.
+INSERT INTO dbo.Proveedor (Nombre, Telefono, Especialidad)
+SELECT semilla.Nombre, semilla.Telefono, semilla.Especialidad
+FROM (VALUES
+    (N'AutoPartes Nicaragua', '88881111', N'Motor'),
+    (N'Frenos Central', '88882222', N'Frenos'),
+    (N'ElectroAuto', '88883333', N'Electricidad'),
+    (N'Repuestos del Pacifico', '88884444', N'Suspension'),
+    (N'Importadora Automotriz', '88885555', N'Transmision')
+) AS semilla(Nombre, Telefono, Especialidad)
+WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.Proveedor AS p WITH (UPDLOCK, HOLDLOCK) WHERE p.Nombre = semilla.Nombre
+);
 
--- Verificar datos y servidor
-SELECT
-    @@SERVERNAME AS Servidor,
-    DB_NAME() AS BaseDatos;
-
-SELECT * FROM dbo.Proveedor;
+SELECT @@SERVERNAME AS Servidor, DB_NAME() AS BaseDatos, COUNT_BIG(*) AS Proveedores FROM dbo.Proveedor;
 GO

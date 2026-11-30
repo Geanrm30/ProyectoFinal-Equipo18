@@ -1,50 +1,40 @@
--- Equipo 18 - Gestion de Servicios Automotrices
--- Integrante B - Respaldo y recuperacion
--- Verificacion final de la informacion recuperada
-
+-- Equipo 18 - Comparar el objeto recuperado y validar la integridad de la copia.
 USE master;
-GO
+SET NOCOUNT ON;
 
--- Comparar cantidad de registros
-SELECT
-    'Base original' AS BaseDatos,
-    COUNT(*) AS Registros
-FROM TallerAutomotriz.dbo.TecnicoEspecialidad
+IF UPPER(CONVERT(nvarchar(128), SERVERPROPERTY(N'ServerName'))) <> N'LEE\LEELEEVON'
+    THROW 52300, N'Conecte la sesion a Lee\LeeLeeVon antes de ejecutar el ejercicio.', 1;
+IF @@TRANCOUNT <> 0
+    THROW 52301, N'Ejecute el ejercicio sin transacciones abiertas.', 1;
 
-UNION ALL
+IF NOT EXISTS (
+    SELECT 1 FROM sys.databases WHERE name = N'TallerAutomotriz_PruebaRecuperacion' AND state_desc = N'ONLINE'
+)
+    THROW 52305, N'La copia de recuperacion debe estar ONLINE.', 1;
 
-SELECT
-    'Base restaurada',
-    COUNT(*)
-FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad;
-GO
-
--- Comparar el contenido de ambas tablas
 IF EXISTS (
-    SELECT IdTecnico, Especialidad
-    FROM TallerAutomotriz.dbo.TecnicoEspecialidad
-    EXCEPT
-    SELECT IdTecnico, Especialidad
-    FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad
+    SELECT 1
+    FROM sys.master_files AS copia JOIN sys.master_files AS original ON original.physical_name = copia.physical_name
+    WHERE copia.database_id = DB_ID(N'TallerAutomotriz_PruebaRecuperacion')
+      AND original.database_id = DB_ID(N'TallerAutomotriz')
 )
-OR EXISTS (
-    SELECT IdTecnico, Especialidad
-    FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad
-    EXCEPT
-    SELECT IdTecnico, Especialidad
-    FROM TallerAutomotriz.dbo.TecnicoEspecialidad
-)
-BEGIN
-    SELECT 'ERROR: existen diferencias' AS Resultado;
-END
-ELSE
-BEGIN
-    SELECT 'EXITOSO: informacion recuperada correctamente'
-        AS Resultado;
-END;
-GO
+    THROW 52306, N'La copia y la base original comparten rutas. Se cancelo el ejercicio.', 1;
 
--- Verificar integridad de la base restaurada
-DBCC CHECKDB ('TallerAutomotriz_PruebaRecuperacion')
-WITH NO_INFOMSGS, ALL_ERRORMSGS;
+DECLARE @Original bigint = (SELECT COUNT_BIG(*) FROM TallerAutomotriz.dbo.TecnicoEspecialidad);
+DECLARE @Restaurada bigint = (SELECT COUNT_BIG(*) FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad);
+IF @Original <> @Restaurada
+   OR EXISTS (
+        SELECT IdTecnico, Especialidad FROM TallerAutomotriz.dbo.TecnicoEspecialidad
+        EXCEPT
+        SELECT IdTecnico, Especialidad FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad
+   )
+   OR EXISTS (
+        SELECT IdTecnico, Especialidad FROM TallerAutomotriz_PruebaRecuperacion.dbo.TecnicoEspecialidad
+        EXCEPT
+        SELECT IdTecnico, Especialidad FROM TallerAutomotriz.dbo.TecnicoEspecialidad
+   )
+    THROW 52311, N'TecnicoEspecialidad tiene diferencias entre la base original y la copia.', 1;
+
+DBCC CHECKDB (N'TallerAutomotriz_PruebaRecuperacion') WITH NO_INFOMSGS, ALL_ERRORMSGS;
+SELECT @Original AS FilasOriginal, @Restaurada AS FilasRestauradas, N'Contenido identico' AS Resultado;
 GO
